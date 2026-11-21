@@ -1312,7 +1312,12 @@ void CSession::OnDemuxRead()
 {
   if (m_adaptiveTree->IsChangingPeriod() && m_adaptiveTree->IsChangingPeriodDone())
   {
-    m_adaptiveTree->m_nextPeriod = nullptr;
+    {
+      // Manifest updates read m_nextPeriod to keep that period
+      std::lock_guard<adaptive::AdaptiveTree::TreeUpdateThread> lckUpdTree(
+          m_adaptiveTree->GetTreeUpdMutex());
+      m_adaptiveTree->m_nextPeriod = nullptr;
+    }
 
     if (GetChapterSeekTime() > 0)
     {
@@ -1514,6 +1519,10 @@ bool CSession::SeekChapter(int ch)
 {
   if (m_adaptiveTree->IsChangingPeriod())
     return true;
+
+  // Block manifest updates, the update thread can add and remove periods at any time
+  std::lock_guard<adaptive::AdaptiveTree::TreeUpdateThread> lckUpdTree(
+      m_adaptiveTree->GetTreeUpdMutex());
 
   --ch;
   if (ch >= 0 && ch < static_cast<int>(m_adaptiveTree->m_periods.size()) &&
