@@ -194,6 +194,16 @@ void HLSTestTree::RunManifestUpdate(std::string manifestUpdFile)
   OnUpdateSegments();
 }
 
+std::optional<uint32_t> HLSTestTree::FindDiscSequenceInFile(std::string file,
+                                                            uint64_t firstSegNumber)
+{
+  std::string data;
+  if (!testHelper::LoadFile(file, data))
+    return std::nullopt;
+  std::stringstream streamData{data};
+  return FindDiscSequence(streamData, "", firstSegNumber, 0, 0);
+}
+
 bool HLSTestTree::DownloadKey(std::string_view url,
                               const std::map<std::string, std::string>& reqHeaders,
                               const std::vector<std::string>& respHeaders,
