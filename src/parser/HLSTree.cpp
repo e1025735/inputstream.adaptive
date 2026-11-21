@@ -490,6 +490,10 @@ bool adaptive::CHLSTree::ProcessChildManifest(PLAYLIST::CPeriod* period,
   // WARNING: when this is true, the "period" variable is nullptr!
   bool isSkipUntilDiscont{false};
 
+  bool hasSegments{false}; // At least one segment has been parsed
+  // Period created by the last EXT-X-DISCONTINUITY of this update, nullptr if it already existed
+  CPeriod* newDiscontPeriod{nullptr};
+
   // Parse child playlist
   std::stringstream streamData{data};
 
@@ -735,6 +739,7 @@ bool adaptive::CHLSTree::ProcessChildManifest(PLAYLIST::CPeriod* period,
 
       newSegments.Add(*newSegment);
       newSegment.reset();
+      hasSegments = true;
     }
     else if (tagName == "#EXT-X-DISCONTINUITY-SEQUENCE")
     {
@@ -838,6 +843,7 @@ bool adaptive::CHLSTree::ProcessChildManifest(PLAYLIST::CPeriod* period,
                  : srcPeriod->GetAdaptationSets()[adpSetPos]->GetRepresentations()[reprPos].get();
 
       CPeriod* newPeriod = FindDiscontinuityPeriod(m_discontSeq + discontCount);
+      newDiscontPeriod = nullptr;
 
       if (!newPeriod) // Create new period
       {
@@ -846,6 +852,7 @@ bool adaptive::CHLSTree::ProcessChildManifest(PLAYLIST::CPeriod* period,
         // Clone same data structure from previous period (no segment will be copied)
         newPeriodPtr->CopyHLSData(srcPeriod);
         newPeriod = newPeriodPtr.get();
+        newDiscontPeriod = newPeriod;
         m_periods.push_back(std::move(newPeriodPtr));
       }
 
@@ -907,6 +914,40 @@ bool adaptive::CHLSTree::ProcessChildManifest(PLAYLIST::CPeriod* period,
 
   if (m_isLive && m_updateInterval == NO_VALUE)
     m_updateInterval = 0; // Refresh at each segment
+
+  if (newSegments.IsEmpty() && hasSegments && discontCount > 0 && !isSkipUntilDiscont)
+  {
+    // The playlist ends with an EXT-X-DISCONTINUITY whose segments are not available yet
+    // (e.g. Twitch adds it at the end of an ad before the next segment exists).
+    // The periods before it are already updated, but an empty period must not be kept:
+    // at the end of the current period it would be chosen as next period, without segments.
+    // It is created again by the next update that contains its segments.
+    // "period", "adp" and "rep" refer to that period, do not use them after removing it.
+    const bool isSubtitle = adp->GetStreamType() == StreamType::SUBTITLE;
+
+    if (newDiscontPeriod)
+    {
+      auto itPeriod = std::find_if(m_periods.begin(), m_periods.end(),
+                                   [&](const auto& p) { return p.get() == newDiscontPeriod; });
+      if (itPeriod != m_periods.end())
+      {
+        LOG::Log(LOGDEBUG, "Discontinuity without segments at the end of the playlist, "
+                           "period not added yet");
+        m_periods.erase(itPeriod);
+      }
+    }
+
+    if (!isSubtitle)
+    {
+      uint64_t totalTimeMs = 0;
+      for (auto& p : m_periods)
+      {
+        totalTimeMs += p->GetDuration() * 1000 / p->GetTimescale();
+      }
+      m_totalTime = totalTimeMs;
+    }
+    return ParseStatus::SUCCESS;
+  }
 
   if (newSegments.IsEmpty() || isSkipUntilDiscont)
   {
