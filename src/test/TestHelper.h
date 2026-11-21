@@ -135,6 +135,9 @@ public:
 
   virtual HLSTestTree* Clone() const override { return new HLSTestTree{*this}; }
 
+  // Simulate a live manifest update of the enabled representations of the current period
+  void RunManifestUpdate(std::string manifestUpdFile);
+
 private:
   bool DownloadKey(std::string_view url,
                    const std::map<std::string, std::string>& reqHeaders,
